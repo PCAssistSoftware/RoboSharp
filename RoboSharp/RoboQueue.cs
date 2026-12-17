@@ -679,6 +679,7 @@ namespace RoboSharp
                    while (!cancellationToken.IsCancellationRequested && (IsPaused || (MaxConcurrentJobs > 0 && JobsCurrentlyRunning >= MaxConcurrentJobs && TaskList.Count < CommandList.Count)))
                        await ThreadEx.CancellableSleep(500, SleepCancelToken);
 
+                   if (cancellationToken.IsCancellationRequested) break; // Disposing clears the list, so it can't be enumerated any further
                } //End of ForEachLoop
 
                //Asynchronous wait for either cancellation is requested OR all jobs to finish.
@@ -725,7 +726,7 @@ namespace RoboSharp
 
         private async Task StopAllTask(IEnumerable<Task> StartedTasks)
         {
-            CommandList.ForEach((c) => c.Stop());
+            if (!disposedValue) CommandList.ForEach((c) => c.Stop()); // Disposing handles the commands by itself, because it may leave some running
             await Task.WhenAll(StartedTasks);
 
             IsCopyOperationRunning = false;
@@ -776,17 +777,20 @@ namespace RoboSharp
         {
             if (!disposedValue)
             {
+                disposedValue = true;
                 if (disposing)
                 {
+                    // Prevent a running queue from starting any more commands
+                    if (IsRunning) WasCancelled = true;
+                    try { TaskCancelSource?.Cancel(); } catch (ObjectDisposedException) { } // the run just finished
+
                     Estimator?.UnBind();
 
                     //IRoboCommand objects attach to a process, so must be in the 'unmanaged' section.
-                    foreach (IRoboCommand cmd in CommandList)
-                        cmd.Dispose();
+                    foreach (IRoboCommand cmd in CommandList.ToArray())
+                        cmd?.Dispose();
                     CommandList.Clear();
                 }
-
-                disposedValue = true;
             }
         }
 
