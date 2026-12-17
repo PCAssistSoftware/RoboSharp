@@ -487,9 +487,9 @@ namespace RoboSharp
         }
 
         /// <summary>
-        /// Start the RoboCopy process and the watcher task
+        /// Start the RoboCopy process and the watcher task. <br/>
+        /// 'destinationCreated' is TRUE if RoboSharp created the destination directory while preparing to run this command.
         /// </summary>
-        /// <param name="destinationCreated">TRUE if RoboSharp created the destination directory while preparing to run this command.</param>
         /// <returns>The continuation task that cleans up after the task that watches RoboCopy has finished executing.</returns>
         /// <exception cref="InvalidOperationException"/>
         private Task GetRoboCopyTask(Results.ResultsBuilder resultsBuilder, string domain = "", string username = "", string password = "", bool destinationCreated = false)
