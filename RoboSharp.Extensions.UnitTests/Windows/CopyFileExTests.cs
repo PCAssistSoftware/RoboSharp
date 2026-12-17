@@ -337,6 +337,7 @@ namespace RoboSharp.Extensions.Windows.UnitTests
                 foreach (int size in CancellationFileSizes)
                 {
                     File.Delete(Source);
+                    File.Delete(Destination); // left by an attempt that finished. If the next one is cancelled before it starts, nothing else removes the file.
                     CreateDummyFile(Source, size);
                     using var source = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
                     var progress = new Progress<T>();
