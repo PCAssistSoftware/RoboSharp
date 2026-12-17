@@ -7,6 +7,7 @@
 [![NuGet version](https://img.shields.io/nuget/v/RoboSharp?logo=nuget&label=NuGet)](https://www.nuget.org/packages/RoboSharp)
 [![NuGet downloads](https://img.shields.io/nuget/dt/RoboSharp?label=downloads)](https://www.nuget.org/packages/RoboSharp)
 [![Build and Test](https://img.shields.io/github/actions/workflow/status/PCAssistSoftware/RoboSharp/build-and-test.yml?branch=dev&label=build)](https://github.com/PCAssistSoftware/RoboSharp/actions/workflows/build-and-test.yml)
+[![AppVeyor build and publish](https://img.shields.io/appveyor/build/tjscience/RoboSharp/dev?logo=appveyor&label=AppVeyor)](https://ci.appveyor.com/project/tjscience/robosharp)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/PCAssistSoftware/RoboSharp/blob/dev/license)
 
 [Getting started](https://github.com/PCAssistSoftware/RoboSharp/wiki/Getting-Started) |
