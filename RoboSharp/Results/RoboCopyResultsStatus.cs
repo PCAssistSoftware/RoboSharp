@@ -37,13 +37,23 @@ namespace RoboSharp.Results
         /// <summary>ExitCode reported by RoboCopy converted into the Enum</summary>
         public RoboCopyExitCodes ExitCode => (RoboCopyExitCodes)ExitCodeValue;
 
-        /// <inheritdoc cref="RoboCopyExitCodes.FilesCopiedSuccessful"/>
+        /// <summary>
+        /// TRUE if RoboCopy was not cancelled and did not report a serious error (<see cref="ExitCodeValue"/> is 0 to 15).
+        /// <para/>This can be TRUE even if some files or directories could not be copied. To check for that, use <see cref="ExitCodeValue"/> >= 8.
+        /// </summary>
+        /// <remarks> See <see cref="RoboCopyExitCodes.SomeFilesOrDirectoriesCouldNotBeCopied"/> </remarks>
         public bool Successful => !WasCancelled && ExitCodeValue < 0x10;
 
-        /// <inheritdoc cref="RoboCopyExitCodes.MismatchedDirectoriesDetected"/>
+        /// <summary>
+        /// TRUE if RoboCopy detected mismatched files or directories, could not copy some of them, or reported a serious error (<see cref="ExitCodeValue"/> is 4 or more).
+        /// </summary>
         public bool HasWarnings => ExitCodeValue >= 0x4;
 
-        /// <inheritdoc cref="RoboCopyExitCodes.SeriousErrorOccurred"/>
+        /// <summary>
+        /// TRUE only if RoboCopy reported a serious error (<see cref="ExitCodeValue"/> is 16 or more).
+        /// <para/>This is FALSE if only some files or directories could not be copied. To check for that as well, use <see cref="ExitCodeValue"/> >= 8.
+        /// </summary>
+        /// <remarks> See <see cref="RoboCopyExitCodes.SeriousErrorOccurred"/> and <see cref="RoboCopyExitCodes.SomeFilesOrDirectoriesCouldNotBeCopied"/> </remarks>
         public bool HasErrors => ExitCodeValue >= 0x10;
 
         /// <inheritdoc cref="RoboCopyExitCodes.Cancelled"/>
@@ -117,12 +127,14 @@ namespace RoboSharp.Results
         public bool AnyWasCancelled => wascancelled || ExitCodeValue < 0x0;
 
         /// <summary>
-        /// All jobs completed without errors or warnings.
+        /// All jobs that returned results completed without errors or warnings, and no Extra Files/Folders were detected.
         /// </summary>
+        /// <remarks> Jobs that could not start have no results. For a <see cref="RoboQueue"/>, see <see cref="RoboQueueResults.JobsWithoutResults"/>. </remarks>
         public bool AllSuccessful => !WasCancelled && (ExitCodeValue == 0x0 || ExitCodeValue == 0x1);
 
         /// <summary>
-        /// All jobs completed without errors or warnings, but Extra Files/Folders were detected.
+        /// No job was cancelled or reported a serious error, but at least one detected Extra or Mismatched Files/Folders, or could not copy some of them.
+        /// <para/>To check if any files or directories could not be copied, check if the <see cref="RoboCopyExitStatus.ExitCodeValue"/> of any individual result is 8 or more.
         /// </summary>
         public bool AllSuccessful_WithWarnings => !WasCancelled && Successful && ExitCodeValue > 0x1;
 

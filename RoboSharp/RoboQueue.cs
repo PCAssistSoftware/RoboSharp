@@ -312,7 +312,8 @@ namespace RoboSharp
         }
 
         /// <summary>
-        /// Report how many <see cref="IRoboCommand.Start"/> tasks has completed successfully during the run. <br/>
+        /// Report how many <see cref="IRoboCommand.Start"/> tasks have completed without being cancelled during the run. <br/>
+        /// This includes jobs that could not copy some files. Check the <see cref="RoboCopyResults.Status"/> of each result for that. <br/>
         /// This value is reset to 0 when a new run starts, and increments as each job exits.
         /// </summary>
         public int JobsCompletedSuccessfully
