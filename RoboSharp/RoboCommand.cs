@@ -74,7 +74,7 @@ namespace RoboSharp
         public RoboCommand(string source, string destination, bool stopIfDisposing) : this(source, destination, string.Empty, stopIfDisposing) { }
 
         /// <inheritdoc cref="Init"/>
-        public RoboCommand(string source, string destination, string name) : this(source, destination, name, StopIfDisposing: true) { }
+        public RoboCommand(string source, string destination, string name) : this(source, destination, name, stopIfDisposing: true) { }
 
         /// <inheritdoc cref="Init"/>
         public RoboCommand(string source, string destination, string name, bool stopIfDisposing)
