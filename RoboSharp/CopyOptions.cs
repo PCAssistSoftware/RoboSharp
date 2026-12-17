@@ -56,6 +56,7 @@ namespace RoboSharp
 
             AddAttributes = copyOptions.AddAttributes;
             CheckPerFile = copyOptions.CheckPerFile;
+            compress = copyOptions.compress; // field, because the property is always false while CanEnableCompression is false
             CopyAll = copyOptions.CopyAll;
             CopyFilesWithSecurity = copyOptions.CopyFilesWithSecurity;
             CopyFlags = copyOptions.CopyFlags;

@@ -48,7 +48,11 @@ namespace RoboSharp
         {
             errorToken = options.errorToken;
             errorTokenRegex = options.errorTokenRegex;
+            ErrRegexInitRequired = options.ErrRegexInitRequired;
             roboCopyExe = options.roboCopyExe;
+            EnableFileLogging = options.EnableFileLogging;
+            StandardOutputEncoding = options.StandardOutputEncoding;
+            StandardErrorEncoding = options.StandardErrorEncoding;
 
             #region < File Tokens >
             newFileToken = options.newFileToken;
@@ -58,12 +62,22 @@ namespace RoboSharp
             extraToken = options.extraToken;
             mismatchToken = options.mismatchToken;
             failedToken = options.failedToken;
+            fileExcludedToken = options.fileExcludedToken;
+            attribExcludedToken = options.attribExcludedToken;
+            maxfilesizeExcludedToken = options.maxfilesizeExcludedToken;
+            minfilesizeExcludedToken = options.minfilesizeExcludedToken;
+            maxageoraccessExcludedToken = options.maxageoraccessExcludedToken;
+            minageoraccessExcludedToken = options.minageoraccessExcludedToken;
+            changedExcludedToken = options.changedExcludedToken;
+            tweakedIncludedToken = options.tweakedIncludedToken;
+            modifiedIncludedToken = options.modifiedIncludedToken;
             #endregion
 
             #region < Directory Tokens >
             newerDirToken = options.newerDirToken;
             extraDirToken = options.extraDirToken;
             existingDirToken = options.existingDirToken;
+            dirExcludedToken = options.dirExcludedToken;
             #endregion
 
         }
