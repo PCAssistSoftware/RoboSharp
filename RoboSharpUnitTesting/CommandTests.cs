@@ -361,7 +361,7 @@ namespace RoboSharp.UnitTests
         /// <summary>
         /// SKIP TESTS (destination already up to date)
         /// </summary>
-        [TestMethod, Timeout(5000, CooperativeCancellation = true)]
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         public async Task Test_Copy_SkipsAlreadyCopiedFiles()
         {
             // Run twice. Second run: all files exist in dest → all skipped.
@@ -595,7 +595,7 @@ namespace RoboSharp.UnitTests
         /// <summary>
         /// Extra Directories are always reported in the results overview regardless of recursion mode.
         /// </summary>
-        [TestMethod, Timeout(5000, CooperativeCancellation = true)]
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         [DataRow(CopyActionFlags.Default, LoggingFlags.RoboSharpDefault, DisplayName = "Default")]
         [DataRow(CopyActionFlags.Default, LoggingFlags.ReportExtraFiles, DisplayName = "Default Copy Options - Report Extra")]
         [DataRow(CopyActionFlags.Default, LoggingFlags.VerboseOutput, DisplayName = "Default Copy Options - Verbose")]
@@ -632,7 +632,7 @@ namespace RoboSharp.UnitTests
         /// Extra Files are always reported in the results overview. They are conditionally reported in the log lines.
         /// <br/> This test verifies they are reported in the log lines when ReportExtraFiles or VerboseOutput is set.
         /// </summary>
-        [TestMethod, Timeout(5000, CooperativeCancellation = true)]
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         [DataRow(LoggingFlags.RoboSharpDefault, 1, DisplayName = "Default - 1 extra files in dest root")]
         [DataRow(LoggingFlags.RoboSharpDefault, 3, DisplayName = "Default- 3 extra files in dest root")]
         [DataRow(LoggingFlags.VerboseOutput, 1, DisplayName = "Verbose - 1 extra files in dest root")]
@@ -673,7 +673,7 @@ namespace RoboSharp.UnitTests
         /// <remarks>
         /// Robocopy WILL select a directory if the directory name matches a wildcard pattern for the file filters.
         /// </remarks>
-        [TestMethod, Timeout(5000, CooperativeCancellation = true)]
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         [DataRow(LoggingFlags.None, false)]
         [DataRow(LoggingFlags.None, true)]        
         [DataRow(LoggingFlags.VerboseOutput, false)]
@@ -737,7 +737,7 @@ namespace RoboSharp.UnitTests
         // LIST-ONLY
         // ════════════════════════════════════════════════════════════════════════
 
-        [TestMethod, Timeout(5000, CooperativeCancellation = true)]
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         [DataRow(false, DisplayName = "ListOnly flat")]
         [DataRow(true, DisplayName = "ListOnly recursive")]
         public async Task Test_Logging_ListOnly_ReportsWithoutWriting(bool recursive)
@@ -879,7 +879,7 @@ namespace RoboSharp.UnitTests
         // ════════════════════════════════════════════════════════════════════════
 
         [TestMethod]
-        [Timeout(10000, CooperativeCancellation = true)]
+        [Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         [DataRow(CopyActionFlags.MoveFiles, 0, DisplayName = "Move Files - Depth Unlimited")]
         [DataRow(CopyActionFlags.MoveFiles, 1, DisplayName = "Move Files - Depth 1")]
         [DataRow(CopyActionFlags.MoveFiles, 3, DisplayName = "Move Files - Depth 3")]
@@ -984,7 +984,7 @@ namespace RoboSharp.UnitTests
         // FILE FILTER / EXCLUSION
         // ════════════════════════════════════════════════════════════════════════
 
-        [TestMethod, Timeout(5000, CooperativeCancellation = true)]
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         public async Task Test_Selection_FileFilter()
         {
             // Only *.txt files — excludes 4_Bytes.htm files if present.
@@ -999,7 +999,7 @@ namespace RoboSharp.UnitTests
             Assert.AreEqual(1, results.FilesStatistic.Copied);
         }
 
-        [TestMethod, Timeout(5000, CooperativeCancellation = true)]
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         public async Task Test_Selection_ExcludedFiles()
         {
             // Exclude files matching "*0*_Bytes*" (hits 0_Bytes.txt in each dir)
@@ -1023,7 +1023,7 @@ namespace RoboSharp.UnitTests
         }
 
 
-        [TestMethod, Timeout(5000, CooperativeCancellation = true)]
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         public async Task Test_Selection_ExcludedDirectories()
         {
             // Exclude SubFolder_2 → loses 1 dir + 4 files
@@ -1449,7 +1449,7 @@ namespace RoboSharp.UnitTests
         // PURGE TESTS
         // ════════════════════════════════════════════════════════════════════════
 
-        [TestMethod, Timeout(5000, CooperativeCancellation = true)]
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         [DataRow(CopyActionFlags.Purge, DisplayName = "Purge via /PURGE flag")]
         [DataRow(CopyActionFlags.Mirror, DisplayName = "Purge via /MIR flag")]
         public async Task Test_Purge_ExtraDirsAndTheirFilesAreDeletedAndCounted(CopyActionFlags flags)
@@ -1487,7 +1487,7 @@ namespace RoboSharp.UnitTests
                     $"PurgeDir_{d} should have been deleted");
         }
 
-        [TestMethod, Timeout(5000, CooperativeCancellation = true)]
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         [DataRow(CopyActionFlags.Purge, DisplayName = "Purge via /PURGE flag")]
         [DataRow(CopyActionFlags.Mirror, DisplayName = "Purge via /MIR flag")]
         public async Task Test_Purge_NestedExtraDirsCountAllFiles(CopyActionFlags flags)
@@ -1526,7 +1526,7 @@ namespace RoboSharp.UnitTests
         /// Extra file (which was the mismatch against the source directory) is purged. Then copy proceeds.
         /// Mismatch is not reported because purge resolved mismatch.
         /// </summary>
-        [TestMethod, Timeout(5000, CooperativeCancellation = true)]
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         [DataRow(CopyActionFlags.Mirror, DisplayName = "Purge via /MIR flag")]
         [DataRow(CopyActionFlags.Purge, DisplayName = "Purge via /PURGE flag")]
         [DataRow(CopyActionFlags.Purge | CopyActionFlags.CopySubdirectories, DisplayName = "Purge via /PURGE + CopySubdirectories flag")]
