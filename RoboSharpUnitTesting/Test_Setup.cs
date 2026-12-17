@@ -20,6 +20,13 @@ namespace RoboSharp.UnitTests
         public static string Source_LargerNewer { get; } = Path.Combine(TestFileRoot, "LargerNewer");
         public static string Source_Standard { get; } = Path.Combine(TestFileRoot, "STANDARD");
 
+        /// <summary>
+        /// Time limit (in milliseconds) for tests that run a command. <br/>
+        /// This only exists to stop a test that has hung, so it is far longer than any test needs.
+        /// A short limit fails at random on a busy build machine, because reaching it stops the command part way through.
+        /// </summary>
+        public const int TestTimeout = 60_000;
+
         public static void PrintEnvironment(TestContext context)
         {
             var assy = System.Reflection.Assembly.GetExecutingAssembly();
@@ -83,6 +90,7 @@ namespace RoboSharp.UnitTests
             token.ThrowIfCancellationRequested();
             token.Register(() => cmd.Stop());
             var results = await cmd.StartAsync();
+            token.ThrowIfCancellationRequested(); // report a timeout as a timeout, instead of comparing the results of a command that was stopped part way through
             return new RoboSharpTestResults(results, prog);
         }
 

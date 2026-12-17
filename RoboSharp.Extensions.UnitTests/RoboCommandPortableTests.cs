@@ -40,7 +40,7 @@ namespace RoboSharp.Extensions.Tests
     public abstract class RoboCommandPortable_CommandTestsBase : CommandTests<RoboCommandPortable>
     {
         [TestMethod]
-        [Timeout(10000, CooperativeCancellation = true)]
+        [Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         [DataRow(CopyActionFlags.MoveFiles)]
         [DataRow(CopyActionFlags.MoveFiles | CopyActionFlags.Purge)]
         [DataRow(CopyActionFlags.MoveFilesAndDirectories)]

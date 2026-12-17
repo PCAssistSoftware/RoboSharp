@@ -174,6 +174,12 @@ namespace RoboSharp
 
         // Modified while running
         private Process _process;
+        private TaskCompletionSource<object> _processExitedSource;
+        private readonly object _processLock = new object(); // guards the process and the flags below
+        private bool _processStarted;       // TRUE once robocopy has been launched. Most members of the process throw before that.
+        private bool _cancelledBeforeStart; // TRUE if Stop was called before robocopy was launched, so it must not be launched
+        private bool _processReleased;      // TRUE if this object was disposed, but robocopy was left running
+        private bool _endedByDispose;       // TRUE if disposing this object ended the run
         private Task backupTask;
         private bool hasError;
         //private bool hasExited; //No longer evaluated
@@ -359,45 +365,56 @@ namespace RoboSharp
         /// <summary>Pause execution of the RoboCopy process when <see cref="IsPaused"/> == false</summary>
         public virtual void Pause()
         {
-            if (_process != null && !_process.HasExited && isPaused == false)
+            lock (_processLock)
             {
-                Debugger.Instance.DebugMessage("RoboCommand execution paused.");
-                isPaused = _process.Suspend();
+                if (_process != null && _processStarted && !_process.HasExited && isPaused == false)
+                {
+                    Debugger.Instance.DebugMessage("RoboCommand execution paused.");
+                    isPaused = _process.Suspend();
+                }
             }
         }
 
         /// <summary>Resume execution of the RoboCopy process when <see cref="IsPaused"/> == true</summary>
         public virtual void Resume()
         {
-            if (_process != null && !_process.HasExited && isPaused == true)
+            lock (_processLock)
             {
-                Debugger.Instance.DebugMessage("RoboCommand execution resumed.");
-                _process.Resume();
-                isPaused = false;
+                if (_process != null && _processStarted && !_process.HasExited && isPaused == true)
+                {
+                    Debugger.Instance.DebugMessage("RoboCommand execution resumed.");
+                    _process.Resume();
+                    isPaused = false;
+                }
             }
         }
 
         /// <summary> Immediately Kill the RoboCopy process</summary>
-        public virtual void Stop() => Stop(false);
+        public virtual void Stop() => StopProcess();
 
-        private void Stop(bool DisposeProcess)
+        /// <summary>
+        /// Kill robocopy, or prevent it from being launched. The task created by <see cref="GetRoboCopyTask"/> then cleans up.
+        /// </summary>
+        /// <returns>TRUE if this call ended the run</returns>
+        private bool StopProcess()
         {
             //Note: This previously checked for CopyOptions.RunHours.IsNullOrWhiteSpace() == TRUE prior to issuing the stop command
             //If the removal of that check broke your application, please create a new issue thread on the repo.
-            if (_process != null)
+            lock (_processLock)
             {
-                if (!isCancelled && (!_process?.HasExited ?? true))
+                isPaused = false;
+                if (_process is null || _cancelledBeforeStart) return false;
+                if (!_processStarted)
                 {
-                    _process?.Kill();
+                    _cancelledBeforeStart = true;
                     isCancelled = true;
+                    return true;
                 }
-                if (DisposeProcess)
-                {
-                    _process?.Dispose();
-                    _process = null;
-                }
+                if (isCancelled || _process.HasExited) return false;
+                _process.Kill();
+                isCancelled = true;
+                return true;
             }
-            isPaused = false;
         }
 
         #endregion
@@ -433,9 +450,14 @@ namespace RoboSharp
         {
             bool _listOnly = LoggingOptions.ListOnly;
             LoggingOptions.ListOnly = true;
-            await Start(domain, username, password);
-            LoggingOptions.ListOnly = _listOnly;
-            return;
+            try
+            {
+                await Start(domain, username, password);
+            }
+            finally
+            {
+                LoggingOptions.ListOnly = _listOnly;
+            }
         }
 
         /// <summary>
@@ -502,8 +524,16 @@ namespace RoboSharp
 
 
             Process process = new Process();
-            _process = process;
-            var processExitedSource = new TaskCompletionSource<object>();
+            var processExitedSource = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (_processLock)
+            {
+                _processStarted = false;
+                _cancelledBeforeStart = false;
+                _processReleased = false;
+                _endedByDispose = false;
+                _processExitedSource = processExitedSource;
+                _process = process;
+            }
 
             backupTask = Task.Run(async () =>
           {
@@ -563,35 +593,70 @@ namespace RoboSharp
               process.Exited += ProcessExitedHandler;
 
               //Start the Task
-              Debugger.Instance.DebugMessage("RoboCopy process started.");
-              process.Start();
-              process.BeginOutputReadLine();
-              process.BeginErrorReadLine();
-              _ = await processExitedSource.Task;   //This allows task to release the thread to perform other work
-              if (resultsBuilder != null)      // Only replace results if a ResultsBuilder was supplied (Not supplied when saving as a JobFile)
+              lock (_processLock)
               {
-                  results = resultsBuilder.BuildResults(process?.ExitCode ?? -1);
+                  if (_cancelledBeforeStart)
+                  {
+                      processExitedSource.TrySetResult(null);
+                  }
+                  else
+                  {
+                      Debugger.Instance.DebugMessage("RoboCopy process started.");
+                      process.Start();
+                      _processStarted = true;
+                      if (_processReleased)
+                      {
+                          ReleaseProcess(); // disposed before robocopy was launched
+                      }
+                      else
+                      {
+                          process.BeginOutputReadLine();
+                          process.BeginErrorReadLine();
+                      }
+                  }
+              }
+              _ = await processExitedSource.Task;   //This allows task to release the thread to perform other work
+              if (resultsBuilder != null && !_processReleased)      // Only replace results if a ResultsBuilder was supplied (Not supplied when saving as a JobFile)
+              {
+                  results = resultsBuilder.BuildResults(_processStarted ? process.ExitCode : -1);
               }
               Debugger.Instance.DebugMessage("RoboCopy process exited.");
           }, CancellationToken.None);
 
             Task continueWithTask = backupTask.ContinueWith((continuation) => // this task always runs
             {
-                // unsubscribe from the process
-                process.Exited -= ProcessExitedHandler;
-                process.OutputDataReceived -= Process_OutputDataReceived;
-                process.ErrorDataReceived -= Process_ErrorDataReceived;
-                processExitedSource = null;
-                
-                bool WasCancelled = process.ExitCode == -1;
-                Stop(true); //Ensure process is disposed of - Sets IsRunning flags to false
+                bool WasCancelled = _cancelledBeforeStart;
+                try
+                {
+                    // unsubscribe from the process
+                    process.Exited -= ProcessExitedHandler;
+                    process.OutputDataReceived -= Process_OutputDataReceived;
+                    process.ErrorDataReceived -= Process_ErrorDataReceived;
 
-                //Run Post-Processing of the Generated JobFile if one was created.
-                JobOptions.RunPostProcessing(this);
+                    lock (_processLock)
+                    {
+                        if (_processStarted && !_processReleased)
+                        {
+                            if (process.HasExited)
+                                WasCancelled = process.ExitCode == -1;
+                            else
+                                process.Kill(); // only possible if a fault occurred while robocopy was running
+                        }
+                        process.Dispose();
+                        _process = null;
+                        _processExitedSource = null;
+                        isPaused = false;
+                    }
 
-                _resultsBuilder = null; // Clear the object reference to the ResultsBuilder as its no longer needed
-                isScheduled = false;
-                isRunning = false; //Now that all processing is complete, IsRunning should be reported as false.
+                    //Run Post-Processing of the Generated JobFile if one was created.
+                    if (_processStarted && !_processReleased) JobOptions.RunPostProcessing(this);
+                }
+                finally
+                {
+                    _resultsBuilder = null; // Clear the object reference to the ResultsBuilder as its no longer needed
+                    isScheduled = false;
+                    isRunning = false; //Now that all processing is complete, IsRunning should be reported as false.
+                }
 
                 if (continuation.IsFaulted && !WasCancelled) // If some fault occurred while processing, throw the exception to caller
                 {
@@ -599,12 +664,12 @@ namespace RoboSharp
                     throw continuation.Exception;
                 }
                 //Raise event announcing results are available
-                if (!hasError && resultsBuilder != null)
+                if (!hasError && resultsBuilder != null && results != null)
                 {
                     results.StartTime = StartTime;
                     results.EndTime = DateTime.Now;
                     results.TimeSpan = results.EndTime.Subtract(results.StartTime);
-                    OnCommandCompleted?.Invoke(this, new RoboCommandCompletedEventArgs(results));
+                    if (!_endedByDispose) OnCommandCompleted?.Invoke(this, new RoboCommandCompletedEventArgs(results));
                 }
             }, CancellationToken.None);
 
@@ -964,7 +1029,11 @@ namespace RoboSharp
         private bool disposedValue;
 
         /// <summary>Dispose of this object. Kills RoboCopy process if <see cref="StopIfDisposing"/> == true &amp;&amp; <see cref="IsScheduled"/> == false. </summary>
-        /// <remarks><inheritdoc cref="IDisposable.Dispose" path="/summary"/></remarks>
+        /// <remarks>
+        /// <inheritdoc cref="IDisposable.Dispose" path="/summary"/>
+        /// <para/>If this ends a run, the task returned by the Start method finishes, but <see cref="OnCommandCompleted"/> is not raised. <br/>
+        /// If RoboCopy was killed, <see cref="IsCancelled"/> is true and the results contain what was done until then. If it was left running, there are no results.
+        /// </remarks>
         public void Dispose()
         {
             // Do not change this code. Put cleanup code in 'Dispose(bool disposing)' method
@@ -986,20 +1055,54 @@ namespace RoboSharp
             {
                 if (disposing)
                 {
-                    // TODO: dispose managed state (managed objects) - None
-                }
+                    lock (_processLock)
+                    {
+                        disposedValue = true;
+                        if (_process is null) return;
 
-                // Check if a running process should be killed
-                if (StopIfDisposing && !IsScheduled)
+                        // Check if a running process should be killed
+                        if (StopIfDisposing && !IsScheduled)
+                        {
+                            // The task created by GetRoboCopyTask disposes of the process once it has exited.
+                            // Disposing of it here would prevent its Exited event, so that task would never finish.
+                            _endedByDispose = StopProcess();
+                        }
+                        else if (!_processStarted)
+                        {
+                            _endedByDispose = true;
+                            _processReleased = true; // released as soon as it has been launched
+                        }
+                        else if (!_process.HasExited)
+                        {
+                            _endedByDispose = true;
+                            _processReleased = true;
+                            ReleaseProcess();
+                        }
+                    }
+                }
+                else
                 {
-                    Stop(true);
+                    // An exception in a finalizer ends the application
+                    try
+                    {
+                        if (_process != null && _processStarted && StopIfDisposing && !IsScheduled && !_process.HasExited) _process.Kill();
+                    }
+                    catch (Exception e)
+                    {
+                        Debugger.Instance.DebugMessage(e.Message);
+                    }
+                    _process?.Dispose();
+                    _process = null;
+                    disposedValue = true;
                 }
-
-                //Release any hooks to the process, but allow it to continue running
-                _process?.Dispose();
-                _process = null;
-                disposedValue = true;
             }
+        }
+
+        /// <summary> Release any hooks to the process, but allow it to continue running. </summary>
+        private void ReleaseProcess()
+        {
+            _process.Dispose();
+            _processExitedSource.TrySetResult(null); // The Exited event is not raised after disposing
         }
 
         private ObjectDisposedException GetDisposedException() => new ObjectDisposedException(Name, "Cannot Start a disposed RoboCommand");

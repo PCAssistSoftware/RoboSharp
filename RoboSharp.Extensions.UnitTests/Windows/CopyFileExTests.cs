@@ -222,6 +222,76 @@ namespace RoboSharp.Extensions.Windows.UnitTests
             }
         }
 
+        /// <summary>
+        /// Windows refuses an unknown option, so this shows whether the options are passed on
+        /// </summary>
+        [TestMethod]
+        public async Task CopyFileEx_CopyFileAsync_Progress_UsesOptions()
+        {
+            if (!VersionManager.IsPlatformWindows) return;
+            const CopyFileExOptions unknownOption = (CopyFileExOptions)0x40000000;
+            var token = TestContext.CancellationToken;
+            CreateDummyFile(Source, 1024 * 1024);
+            await RunAll();
+
+            // An empty file is copied without reporting any progress
+            File.WriteAllText(Source, string.Empty);
+            await RunAll();
+
+            async Task RunAll()
+            {
+                var expected = await Assert.ThrowsAsync<IOException>(() => CopyFileEx.CopyFileAsync(Source, Destination, unknownOption, token: token), "\n >> Windows accepted the option, so this test needs a different one");
+                await Run(1, () => CopyFileEx.CopyFileAsync(Source, Destination, ProgressFull, unknownOption, token: token));
+                await Run(2, () => CopyFileEx.CopyFileAsync(Source, Destination, ProgressPercent, unknownOption, token: token));
+                await Run(3, () => CopyFileEx.CopyFileAsync(Source, Destination, ProgressSize, unknownOption, token: token));
+
+                async Task Run(int testNumber, Func<Task<bool>> copyTask)
+                {
+                    var actual = await Assert.ThrowsAsync<IOException>(copyTask, $"\n >> The options were ignored - Test {testNumber}");
+                    Assert.AreEqual(expected.Message, actual.Message, $"\n >> Test {testNumber}");
+                }
+            }
+        }
+
+        [TestMethod]
+        [DataRow(CopyFileExOptions.NONE)]
+        [DataRow(CopyFileExOptions.FAIL_IF_EXISTS)]
+        [DataRow(CopyFileExOptions.RESTARTABLE)]
+        [DataRow(CopyFileExOptions.NO_BUFFERING)]
+        public async Task CopyFileEx_CopyFileAsync_Progress_Reports(CopyFileExOptions options)
+        {
+            if (!VersionManager.IsPlatformWindows) return;
+            const int size = 1024 * 1024 * 4;
+            var token = TestContext.CancellationToken;
+            CreateDummyFile(Source, size);
+            var full = new ReportList<ProgressUpdate>();
+            var percent = new ReportList<double>();
+            var bytes = new ReportList<long>();
+
+            Assert.IsTrue(await CopyFileEx.CopyFileAsync(Source, Destination, full, options, 5, token));
+            File.Delete(Destination);
+            Assert.IsTrue(await CopyFileEx.CopyFileAsync(Source, Destination, percent, options, 5, token));
+            File.Delete(Destination);
+            Assert.IsTrue(await CopyFileEx.CopyFileAsync(Source, Destination, bytes, options, 5, token));
+            Assert.AreEqual(size, new FileInfo(Destination).Length);
+
+            foreach (var update in full)
+            {
+                Assert.AreEqual(size, update.TotalBytes);
+                Assert.AreEqual(100d * update.BytesCopied / size, update.Progress);
+            }
+            foreach (double value in percent) Assert.IsTrue(value >= 0 && value <= 100, $"Reported {value} percent");
+            Assert.AreEqual(100, full[full.Count - 1].Progress);
+            Assert.AreEqual(100, percent[percent.Count - 1]);
+            Assert.AreEqual(size, bytes[bytes.Count - 1]);
+        }
+
+        /// <summary> Records the reports in order. <see cref="Progress{T}"/> may deliver them late and in a different order. </summary>
+        private class ReportList<T> : List<T>, IProgress<T>
+        {
+            public void Report(T value) => Add(value);
+        }
+
         [TestMethod]
         public async Task CopyFileEx_CopyFileAsync_Callback_Cancel()
         {
@@ -317,16 +387,12 @@ namespace RoboSharp.Extensions.Windows.UnitTests
 
             CopyProgressCallback midWriteCancelCallback = new CopyProgressCallback((a, b, c, d, e, f) => CopyProgressCallbackResult.CANCEL);
 
-            var pFull = ProgressFull;
-            var pPercent = ProgressPercent;
-            var pSize = ProgressSize;
-
             CreateDummyFile(Source, 1024 * 1024 * 10);
             await Run(1, () => CopyFileEx.CopyFileAsync(Source, Destination, CopyFileExOptions.RESTARTABLE, progressCallback: midWriteCancelCallback, token: cdToken.Token));
             await Run(2, () => CopyFileEx.CopyFileAsync(Source, Destination, true, cdToken.Token));
-            await Run(3, () => CopyFileEx.CopyFileAsync(Source, Destination, pFull, 25, true, GetProgToken(pFull)));
-            await Run(4, () => CopyFileEx.CopyFileAsync(Source, Destination, pPercent, 25, true, GetProgToken(pPercent)));
-            await Run(5, () => CopyFileEx.CopyFileAsync(Source, Destination, pSize, 25, true, GetProgToken(pSize)));
+            await RunMidWrite<ProgressUpdate>(3, (progress, token) => CopyFileEx.CopyFileAsync(Source, Destination, progress, 25, true, token));
+            await RunMidWrite<double>(4, (progress, token) => CopyFileEx.CopyFileAsync(Source, Destination, progress, 25, true, token));
+            await RunMidWrite<long>(5, (progress, token) => CopyFileEx.CopyFileAsync(Source, Destination, progress, 25, true, token));
 
             Assert.IsFalse(File.Exists(Destination));
 
@@ -335,16 +401,39 @@ namespace RoboSharp.Extensions.Windows.UnitTests
                 await Assert.ThrowsAsync<OperationCanceledException>(copyTask, $"\n >> Task Failed - Test {testNumber}");
             }
 
-            CancellationToken GetProgToken<T>(Progress<T> progress)
+            // Cancels when the first progress report arrives
+            async Task RunMidWrite<T>(int testNumber, Func<Progress<T>, CancellationToken, Task<bool>> copy)
             {
-                var source = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
-                progress.ProgressChanged += Cancel;
-                return source.Token;
-                void Cancel(object o, T obj)
+                foreach (int size in CancellationFileSizes)
                 {
-                    source.Cancel();
-                    progress.ProgressChanged -= Cancel;
+                    File.Delete(Source);
+                    File.Delete(Destination); // left by an attempt that finished. If the next one is cancelled before it starts, nothing else removes the file.
+                    CreateDummyFile(Source, size);
+                    using var source = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+                    var progress = new Progress<T>();
+                    progress.ProgressChanged += Cancel;
+                    try
+                    {
+                        await copy(progress, source.Token);
+                        Console.WriteLine($"Test {testNumber} : The {size / 1024 / 1024} MB copy finished before it could be cancelled.");
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        TestContext.CancellationToken.ThrowIfCancellationRequested();
+                        return;
+                    }
+                    finally
+                    {
+                        progress.ProgressChanged -= Cancel;
+                    }
+
+                    void Cancel(object o, T value)
+                    {
+                        try { source.Cancel(); }
+                        catch (ObjectDisposedException) { } // the report arrived after the copy had finished
+                    }
                 }
+                Assert.Fail($"\n >> Not cancelled at any file size - Test {testNumber}");
             }
         }
     }

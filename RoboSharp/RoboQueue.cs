@@ -312,7 +312,8 @@ namespace RoboSharp
         }
 
         /// <summary>
-        /// Report how many <see cref="IRoboCommand.Start"/> tasks has completed successfully during the run. <br/>
+        /// Report how many <see cref="IRoboCommand.Start"/> tasks have completed without being cancelled during the run. <br/>
+        /// This includes jobs that could not copy some files. Check the <see cref="RoboCopyResults.Status"/> of each result for that. <br/>
         /// This value is reset to 0 when a new run starts, and increments as each job exits.
         /// </summary>
         public int JobsCompletedSuccessfully
@@ -601,6 +602,7 @@ namespace RoboSharp
             var SleepCancelToken = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken).Token;
 
             List<Task> TaskList = new List<Task>();
+            RoboQueueResults results = ListOnlyMode ? ListResultsObj : RunResultsObj;
             JobsStarted = 0;
             JobsComplete = 0;
             JobsCompletedSuccessfully = 0;
@@ -627,8 +629,18 @@ namespace RoboSharp
                    if (cancellationToken.IsCancellationRequested) break;
 
                    //Assign the events
-                   void handler(IRoboCommand o, RoboCommandCompletedEventArgs e) => RaiseCommandCompleted(o, e, ListOnlyMode);
+                   bool hasResult = false;
+                   CommandErrorEventArgs firstError = null;
+                   void handler(IRoboCommand o, RoboCommandCompletedEventArgs e) { hasResult = true; RaiseCommandCompleted(o, e, ListOnlyMode); }
+                   void recordError(IRoboCommand o, CommandErrorEventArgs e) => firstError ??= e;
+                   void stopRecordingErrors(IRoboCommand o, ProgressEstimatorCreatedEventArgs e) => cmd.OnCommandError -= recordError;
+
                    cmd.OnCommandCompleted += handler;
+                   cmd.OnCommandError += recordError;
+                   // RoboCommand discards its results if robocopy writes to the error stream, but only when something is subscribed to OnCommandError.
+                   // If the consumer is not subscribed, stop listening before the process starts, so that the results are still produced.
+                   bool onlyRecordStartErrors = this.OnCommandError is null && (cmd is RoboCommand || cmd is JobFile);
+                   if (onlyRecordStartErrors) cmd.OnProgressEstimatorCreated += stopRecordingErrors;
                    cmd.OnCommandError += this.OnCommandError;
                    cmd.OnCopyProgressChanged += this.OnCopyProgressChanged;
                    cmd.OnError += this.OnError;
@@ -642,10 +654,17 @@ namespace RoboSharp
                    Task T = C.ContinueWith((t) =>
                    {
                        cmd.OnCommandCompleted -= handler;
+                       cmd.OnCommandError -= recordError;
+                       if (onlyRecordStartErrors) cmd.OnProgressEstimatorCreated -= stopRecordingErrors;
                        cmd.OnCommandError -= this.OnCommandError;
                        cmd.OnCopyProgressChanged -= this.OnCopyProgressChanged;
                        cmd.OnError -= this.OnError;
                        cmd.OnFileProcessed -= this.OnFileProcessed;
+                       if (!hasResult && (firstError != null || t.IsFaulted))
+                       {
+                           Exception fault = firstError is null ? t.Exception.GetBaseException() : firstError.Exception;
+                           results.Add(new JobWithoutResult(cmd, firstError?.Error ?? fault.Message, fault));
+                       }
                        if (t.IsFaulted) throw t.Exception; // If some fault occurred while processing, throw the exception to caller
                    }, CancellationToken.None);
 
@@ -661,6 +680,7 @@ namespace RoboSharp
                    while (!cancellationToken.IsCancellationRequested && (IsPaused || (MaxConcurrentJobs > 0 && JobsCurrentlyRunning >= MaxConcurrentJobs && TaskList.Count < CommandList.Count)))
                        await ThreadEx.CancellableSleep(500, SleepCancelToken);
 
+                   if (cancellationToken.IsCancellationRequested) break; // Disposing clears the list, so it can't be enumerated any further
                } //End of ForEachLoop
 
                //Asynchronous wait for either cancellation is requested OR all jobs to finish.
@@ -707,7 +727,7 @@ namespace RoboSharp
 
         private async Task StopAllTask(IEnumerable<Task> StartedTasks)
         {
-            CommandList.ForEach((c) => c.Stop());
+            if (!disposedValue) CommandList.ForEach((c) => c.Stop()); // Disposing handles the commands by itself, because it may leave some running
             await Task.WhenAll(StartedTasks);
 
             IsCopyOperationRunning = false;
@@ -758,17 +778,20 @@ namespace RoboSharp
         {
             if (!disposedValue)
             {
+                disposedValue = true;
                 if (disposing)
                 {
+                    // Prevent a running queue from starting any more commands
+                    if (IsRunning) WasCancelled = true;
+                    try { TaskCancelSource?.Cancel(); } catch (ObjectDisposedException) { } // the run just finished
+
                     Estimator?.UnBind();
 
                     //IRoboCommand objects attach to a process, so must be in the 'unmanaged' section.
-                    foreach (IRoboCommand cmd in CommandList)
-                        cmd.Dispose();
+                    foreach (IRoboCommand cmd in CommandList.ToArray())
+                        cmd?.Dispose();
                     CommandList.Clear();
                 }
-
-                disposedValue = true;
             }
         }
 

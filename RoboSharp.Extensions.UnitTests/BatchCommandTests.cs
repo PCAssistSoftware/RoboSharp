@@ -32,7 +32,7 @@ namespace RoboSharp.Extensions.Tests
         }
 
         [TestMethod]
-        [Timeout(5000, CooperativeCancellation = true)]
+        [Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         public async Task TestCopyOperation()
         {
             var root = new DirectoryPair(Test_Setup.Source_LargerNewer, Destination);
@@ -47,7 +47,7 @@ namespace RoboSharp.Extensions.Tests
         }
         
         [TestMethod]
-        [Timeout(5000, CooperativeCancellation =true)]
+        [Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         public async Task TestCancellation()
         {
             CancellationTokenSource cToken = new CancellationTokenSource();

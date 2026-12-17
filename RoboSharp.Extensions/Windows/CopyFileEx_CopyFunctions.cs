@@ -206,10 +206,10 @@ namespace RoboSharp.Extensions.Windows
             if (sourceFile.Length > 0 && (progress != null | sizeProgress != null | percentProgress != null))
             {
                 // Copy Task
-                long fileSize = 0;
+                long fileSize = sourceFile.Length; // known before the first callback, so that the first report is 0%
                 long totalBytesRead = 0;
                 callback = FileFunctions.CreateCallbackInternal(progressRecorder, token);
-                copyTask = Task.Run(() => InvokeCopyFileEx(source, destination, callback, options: default), token);
+                copyTask = Task.Run(() => InvokeCopyFileEx(source, destination, callback, options), token);
 
                 // Report Progress
                 updateInterval = updateInterval >= 5 ? updateInterval : 100;
@@ -237,7 +237,7 @@ namespace RoboSharp.Extensions.Windows
             {
                 // No progress reporting
                 callback = FileFunctions.CreateCallbackInternal(null, token);
-                copyTask = Task.Run(() => InvokeCopyFileEx(source, destination, callback, options: default), token);
+                copyTask = Task.Run(() => InvokeCopyFileEx(source, destination, callback, options), token);
             }
             return await copyTask;
         }
