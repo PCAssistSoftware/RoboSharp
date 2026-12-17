@@ -601,6 +601,7 @@ namespace RoboSharp
             var SleepCancelToken = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken).Token;
 
             List<Task> TaskList = new List<Task>();
+            RoboQueueResults results = ListOnlyMode ? ListResultsObj : RunResultsObj;
             JobsStarted = 0;
             JobsComplete = 0;
             JobsCompletedSuccessfully = 0;
@@ -627,8 +628,18 @@ namespace RoboSharp
                    if (cancellationToken.IsCancellationRequested) break;
 
                    //Assign the events
-                   void handler(IRoboCommand o, RoboCommandCompletedEventArgs e) => RaiseCommandCompleted(o, e, ListOnlyMode);
+                   bool hasResult = false;
+                   CommandErrorEventArgs firstError = null;
+                   void handler(IRoboCommand o, RoboCommandCompletedEventArgs e) { hasResult = true; RaiseCommandCompleted(o, e, ListOnlyMode); }
+                   void recordError(IRoboCommand o, CommandErrorEventArgs e) => firstError ??= e;
+                   void stopRecordingErrors(IRoboCommand o, ProgressEstimatorCreatedEventArgs e) => cmd.OnCommandError -= recordError;
+
                    cmd.OnCommandCompleted += handler;
+                   cmd.OnCommandError += recordError;
+                   // RoboCommand discards its results if robocopy writes to the error stream, but only when something is subscribed to OnCommandError.
+                   // If the consumer is not subscribed, stop listening before the process starts, so that the results are still produced.
+                   bool onlyRecordStartErrors = this.OnCommandError is null && (cmd is RoboCommand || cmd is JobFile);
+                   if (onlyRecordStartErrors) cmd.OnProgressEstimatorCreated += stopRecordingErrors;
                    cmd.OnCommandError += this.OnCommandError;
                    cmd.OnCopyProgressChanged += this.OnCopyProgressChanged;
                    cmd.OnError += this.OnError;
@@ -642,10 +653,17 @@ namespace RoboSharp
                    Task T = C.ContinueWith((t) =>
                    {
                        cmd.OnCommandCompleted -= handler;
+                       cmd.OnCommandError -= recordError;
+                       if (onlyRecordStartErrors) cmd.OnProgressEstimatorCreated -= stopRecordingErrors;
                        cmd.OnCommandError -= this.OnCommandError;
                        cmd.OnCopyProgressChanged -= this.OnCopyProgressChanged;
                        cmd.OnError -= this.OnError;
                        cmd.OnFileProcessed -= this.OnFileProcessed;
+                       if (!hasResult && (firstError != null || t.IsFaulted))
+                       {
+                           Exception fault = firstError is null ? t.Exception.GetBaseException() : firstError.Exception;
+                           results.Add(new JobWithoutResult(cmd, firstError?.Error ?? fault.Message, fault));
+                       }
                        if (t.IsFaulted) throw t.Exception; // If some fault occurred while processing, throw the exception to caller
                    }, CancellationToken.None);
 
