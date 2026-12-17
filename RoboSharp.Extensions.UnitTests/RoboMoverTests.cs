@@ -26,7 +26,7 @@ namespace RoboSharp.Extensions.Tests
         }
 
         [TestMethod]
-        [Timeout(10000, CooperativeCancellation = true)]
+        [Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         [DataRow(CopyActionFlags.MoveFiles)]
         [DataRow(CopyActionFlags.MoveFiles | CopyActionFlags.Purge)]
         [DataRow(CopyActionFlags.MoveFilesAndDirectories)]

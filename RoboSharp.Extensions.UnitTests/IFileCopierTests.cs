@@ -86,16 +86,23 @@ namespace RoboSharp.Extensions.Tests
         {
             using (var fileStream = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                var data = new byte[lengthInBytes];
+                var data = new byte[Math.Min(lengthInBytes, 1024 * 1024)];
                 new Random().NextBytes(data);
-                fileStream.Write(data, 0, lengthInBytes);
+                for (int remaining = lengthInBytes; remaining > 0; remaining -= data.Length)
+                    fileStream.Write(data, 0, Math.Min(remaining, data.Length));
             }
         }
 
-        public static void PrepSourceAndDest(IFileCopier copier, bool deleteDest = true)
+        /// <summary>
+        /// File sizes for tests that must cancel a copy while it is running. <br/>
+        /// The copy may finish before the first progress report arrives, especially on a busy machine.
+        /// When that happens the test could not cancel in time, so it tries again with the next size up.
+        /// </summary>
+        protected static readonly int[] CancellationFileSizes = [16 * OneMB, 32 * OneMB, 64 * OneMB, 128 * OneMB, 256 * OneMB];
+        private const int OneMB = 1024 * 1024;
+
+        public static void PrepSourceAndDest(IFileCopier copier, bool deleteDest = true, long size = 16 * OneMB)
         {
-            // Create 32MB file for testing
-            long size = 1024L * 1024 * 16;
             if (!copier.Source.Exists || copier.Source.Exists && copier.Source.Length < size)
             {
                 copier.Source.Directory.Create();
@@ -318,76 +325,75 @@ namespace RoboSharp.Extensions.Tests
         /// Tests CopyAsync cancellation during operation using Pause/Cancel methods
         /// </summary>
         [TestMethod]
-        public async Task IFileCopierTest_CopyAsync_CancellationMidOperation()
-        {
-            IFileCopier copier = GetCopier();
-            string destPath = copier.Destination.FullName;
-            try
-            {
-                if (await ThrowsIfNotWindowsPlatform(copier) is false) return;
-
-                PrepSourceAndDest(copier);
-
-                copier.ProgressUpdated += CancelEventHandler;
-
-                await Assert.ThrowsAsync<OperationCanceledException>(async () => await copier.CopyAsync(true, TestContext.CancellationToken), "\n >> Failed to throw OperationCancelledException");
-
-                Assert.IsFalse(File.Exists(destPath), "\n -- Cancelled operation did not delete destination file (mid-operation)\n");
-                Assert.IsFalse(copier.Destination.Exists, "\n -- Destination object was not refreshed (mid-operation)\n");
-
-                copier.ProgressUpdated -= CancelEventHandler;
-            }
-            catch (Exception e)
-            {
-                LogCopierState(copier, e);
-                throw;
-            }
-            finally
-            {
-                await CleanupCopier(copier);
-            }
-
-            void CancelEventHandler(object sender, EventArgs e)
-            {
-                copier.Cancel();
-            }
-        }
+        public Task IFileCopierTest_CopyAsync_CancellationMidOperation()
+            => AssertCancelsDuringCopy((copier, _) => copier.Cancel(), "mid-operation");
 
         /// <summary>
         /// Tests CopyAsync cancellation triggered via CancellationToken during operation
         /// </summary>
         [TestMethod]
-        public async Task IFileCopierTest_CopyAsync_CancellationViaToken()
+        public Task IFileCopierTest_CopyAsync_CancellationViaToken()
+            => AssertCancelsDuringCopy((_, cToken) => cToken.Cancel(), "via token");
+
+        /// <summary>
+        /// Cancels a copy at its first progress report, then checks that it threw and that the partial file was deleted.
+        /// </summary>
+        private async Task AssertCancelsDuringCopy(Action<IFileCopier, CancellationTokenSource> cancel, string description)
         {
-            IFileCopier copier = GetCopier();
-            string destPath = copier.Destination.FullName;
-            try
+            foreach (int size in CancellationFileSizes)
             {
-                if (await ThrowsIfNotWindowsPlatform(copier) is false) return;
+                IFileCopier copier = GetCopier();
+                string destPath = copier.Destination.FullName;
+                using var cToken = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+                double? progressWhenCancelled = null;
 
-                PrepSourceAndDest(copier);
+                void CancelHandler(object sender, CopyProgressEventArgs e)
+                {
+                    if (progressWhenCancelled.HasValue) return;
+                    progressWhenCancelled = e.CurrentFileProgress;
+                    cancel(copier, cToken);
+                }
 
-                CancellationTokenSource cToken = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
-                void tokenHandler(object o, EventArgs e) => cToken.Cancel();
+                try
+                {
+                    if (await ThrowsIfNotWindowsPlatform(copier) is false) return;
 
-                copier.ProgressUpdated += tokenHandler;
+                    PrepSourceAndDest(copier, size: size);
+                    copier.ProgressUpdated += CancelHandler;
 
-                await Assert.ThrowsAsync<OperationCanceledException>(async () => await copier.CopyAsync(true, cToken.Token), "\n -- Cancellation Test (via token during operation)\n");
+                    bool cancelled = false;
+                    try
+                    {
+                        await copier.CopyAsync(true, cToken.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        TestContext.CancellationToken.ThrowIfCancellationRequested();
+                        cancelled = true;
+                    }
+                    copier.ProgressUpdated -= CancelHandler;
 
-                Assert.IsFalse(File.Exists(destPath), "\n -- Cancelled operation did not delete destination file (via token)\n");
-                Assert.IsFalse(copier.Destination.Exists, "\n -- Destination object was not refreshed (via token)\n");
+                    if (!cancelled || progressWhenCancelled >= 100)
+                    {
+                        Console.WriteLine($"The {size / OneMB} MB copy finished before it could be cancelled.");
+                        continue;
+                    }
 
-                copier.ProgressUpdated -= tokenHandler;
+                    Assert.IsFalse(File.Exists(destPath), $"\n -- Cancelled operation did not delete destination file ({description})\n");
+                    Assert.IsFalse(copier.Destination.Exists, $"\n -- Destination object was not refreshed ({description})\n");
+                    return;
+                }
+                catch (Exception e)
+                {
+                    LogCopierState(copier, e);
+                    throw;
+                }
+                finally
+                {
+                    await CleanupCopier(copier);
+                }
             }
-            catch (Exception e)
-            {
-                LogCopierState(copier, e);
-                throw;
-            }
-            finally
-            {
-                await CleanupCopier(copier);
-            }
+            Assert.Fail($"\n >> Failed to throw OperationCancelledException at any file size ({description})");
         }
 
         /// <summary>
@@ -419,7 +425,7 @@ namespace RoboSharp.Extensions.Tests
                 await Task.Delay(150, TestContext.CancellationToken);
                 Assert.AreEqual(pausedProgress, progress, "\n -- Progress updated while paused!\n");
 
-                cToken.CancelAfter(1000);
+                cToken.CancelAfter(Test_Setup.TestTimeout);
                 copier.Resume();
 
                 Assert.IsTrue(await copyTask, "\n -- Copy did not complete after resume\n");

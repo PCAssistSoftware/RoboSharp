@@ -27,15 +27,21 @@ namespace RoboSharp.UnitTests
 
         public TestContext TestContext { get; set; }
         private string Destination { get; set; }
+        private string AttributeSource { get; set; }
 
         [TestInitialize]
         public void Initialize()
         {
             Destination = Test_Setup.GetNewTempPath();
+            AttributeSource = Test_Setup.GetNewTempPath();
         }
 
         [TestCleanup]
-        public void Cleanup() => Test_Setup.ClearOutTestDestination(Destination);
+        public void Cleanup()
+        {
+            Test_Setup.ClearOutTestDestination(Destination);
+            Test_Setup.ClearOutTestDestination(AttributeSource);
+        }
 
 
         //[TestMethod]
@@ -51,7 +57,7 @@ namespace RoboSharp.UnitTests
         }
 
 
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)]
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         public async Task Test_NoCopyOptions()
         {
             // Create the Command
@@ -64,7 +70,7 @@ namespace RoboSharp.UnitTests
             UnitTestResults.AssertTest();
         }
 
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)]
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         public async Task Test_ExcludedFiles()
         {
             // Create the Command
@@ -74,7 +80,7 @@ namespace RoboSharp.UnitTests
             UnitTestResults.AssertTest();//Evaluate the results and pass/Fail the test
         }
 
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)]
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         public async Task Test_MinFileSize()
         {
             // Create the Command
@@ -85,7 +91,7 @@ namespace RoboSharp.UnitTests
             UnitTestResults.AssertTest();//Evaluate the results and pass/Fail the test
         }
 
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)]
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         public async Task Test_MaxFileSize()
         {
             // Create the Command
@@ -96,7 +102,7 @@ namespace RoboSharp.UnitTests
             UnitTestResults.AssertTest();//Evaluate the results and pass/Fail the test
         }
 
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)]
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         public async Task Test_FileInUse()
         {
             if (Test_Setup.IsRunningOnAppVeyor()) return;
@@ -139,7 +145,7 @@ namespace RoboSharp.UnitTests
             UnitTestResults.AssertTest();
         }
 
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)]
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         public async Task Test_ExcludeLastAccessDate()
         {
             //Create the command and base values for the Expected Results
@@ -170,7 +176,7 @@ namespace RoboSharp.UnitTests
         [DataRow(1)]
         [DataRow(8)]
         [TestMethod]
-        [Timeout(2000, CooperativeCancellation = true)]
+        [Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)]
         public async Task TestMultiThread(int threads)
         {
             RoboCommand cmd = Test_Setup.GenerateCommand(Destination, false, ListOnlyMode);
@@ -208,23 +214,23 @@ namespace RoboSharp.UnitTests
          */
 
         //INCLUDE
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)] public Task Test_IncludeAttribReadOnly() => Test_Attributes(FileAttributes.ReadOnly, true);
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)] public Task Test_IncludeAttribArchive() => Test_Attributes(FileAttributes.Archive, true);
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)] public Task Test_IncludeAttribSystem() => Test_Attributes(FileAttributes.System, true);
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)] public Task Test_IncludeAttribHidden() => Test_Attributes(FileAttributes.Hidden, true);
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)] public Task Test_IncludeAttribNotContentIndexed() => Test_Attributes(FileAttributes.NotContentIndexed, true);
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)] public Task Test_IncludeAttribTemporary() => Test_Attributes(FileAttributes.Temporary, true);
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)] public Task Test_IncludeAttribOffline() => Test_Attributes(FileAttributes.Offline, true);
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)] public Task Test_IncludeAttribReadOnly() => Test_Attributes(FileAttributes.ReadOnly, true);
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)] public Task Test_IncludeAttribArchive() => Test_Attributes(FileAttributes.Archive, true);
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)] public Task Test_IncludeAttribSystem() => Test_Attributes(FileAttributes.System, true);
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)] public Task Test_IncludeAttribHidden() => Test_Attributes(FileAttributes.Hidden, true);
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)] public Task Test_IncludeAttribNotContentIndexed() => Test_Attributes(FileAttributes.NotContentIndexed, true);
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)] public Task Test_IncludeAttribTemporary() => Test_Attributes(FileAttributes.Temporary, true);
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)] public Task Test_IncludeAttribOffline() => Test_Attributes(FileAttributes.Offline, true);
         
 
         //EXCLUDE
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)] public Task Test_ExcludeAttribReadOnly() => Test_Attributes(FileAttributes.ReadOnly, false);
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)] public Task Test_ExcludeAttribArchive() => Test_Attributes(FileAttributes.Archive, false);
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)] public Task Test_ExcludeAttribSystem() => Test_Attributes(FileAttributes.System, false);
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)] public Task Test_ExcludeAttribHidden() => Test_Attributes(FileAttributes.Hidden, false);
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)] public Task Test_ExcludeAttribNotContentIndexed() => Test_Attributes(FileAttributes.NotContentIndexed, false);
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)] public Task Test_ExcludeAttribTemporary() => Test_Attributes(FileAttributes.Temporary, false);
-        [TestMethod, Timeout(2000, CooperativeCancellation = true)] public Task Test_ExcludeAttribOffline() => Test_Attributes(FileAttributes.Offline, false);
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)] public Task Test_ExcludeAttribReadOnly() => Test_Attributes(FileAttributes.ReadOnly, false);
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)] public Task Test_ExcludeAttribArchive() => Test_Attributes(FileAttributes.Archive, false);
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)] public Task Test_ExcludeAttribSystem() => Test_Attributes(FileAttributes.System, false);
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)] public Task Test_ExcludeAttribHidden() => Test_Attributes(FileAttributes.Hidden, false);
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)] public Task Test_ExcludeAttribNotContentIndexed() => Test_Attributes(FileAttributes.NotContentIndexed, false);
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)] public Task Test_ExcludeAttribTemporary() => Test_Attributes(FileAttributes.Temporary, false);
+        [TestMethod, Timeout(Test_Setup.TestTimeout, CooperativeCancellation = true)] public Task Test_ExcludeAttribOffline() => Test_Attributes(FileAttributes.Offline, false);
 
 
 #pragma warning disable IDE0059 // Unnecessary assignment of a value
@@ -237,8 +243,17 @@ namespace RoboSharp.UnitTests
             // Create the Command
             RoboCommand cmd = Test_Setup.GenerateCommand(Destination, false, ListOnlyMode);
 
+            // Use a private copy of the source, so that changing attributes can not affect any other test
+            var sourcePath = AttributeSource;
+            foreach (var f in new DirectoryInfo(Test_Setup.Source_Standard).GetFiles("*", SearchOption.AllDirectories))
+            {
+                string copy = Path.Combine(sourcePath, f.FullName.Substring(Test_Setup.Source_Standard.Length + 1));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy));
+                f.CopyTo(copy);
+            }
+            cmd.CopyOptions.Source = sourcePath;
+
             //Set all files in source as normal
-            var sourcePath = Test_Setup.Source_Standard;
             var files = new DirectoryInfo(sourcePath).GetFiles("*", SearchOption.AllDirectories);
             FileAttributes sourceAttr = attributes.HasFlag(FileAttributes.Normal) ? FileAttributes.Temporary : FileAttributes.Normal;
             Console.WriteLine($"Setting all Source Files to the following attribute: FileAttributes.{sourceAttr}");
@@ -275,11 +290,6 @@ namespace RoboSharp.UnitTests
             
             RoboSharpTestResults UnitTestResults = await Test_Setup.RunTest(cmd, TestContext.CancellationToken);
             
-            //Revert all modified files to their normal state
-            File.SetAttributes(filePath, FileAttributes.Normal);    //Source File
-            filePath = Path.Combine(cmd.CopyOptions.Destination, fileName); // Destination
-            if (File.Exists(filePath)) File.SetAttributes(filePath, FileAttributes.Normal);
-
             //Evaluate the results and pass/Fail the test
             UnitTestResults.AssertTest();
             Assert.AreEqual(expectedFileCounts.Copied, UnitTestResults.Results.FilesStatistic.Copied);
