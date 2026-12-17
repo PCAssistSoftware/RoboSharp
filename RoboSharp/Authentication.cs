@@ -28,6 +28,9 @@ namespace RoboSharp
         /// <summary>The Command Error args that result from the authentication attempt </summary>
         /// <remarks>This is only expected to have a value when <see cref="Success"/> == <see langword="false"/></remarks>
         public CommandErrorEventArgs CommandErrorArgs { get; }
+
+        /// <summary><see langword="true"/> if the destination directory did not exist and was created while checking for write access, otherwise <see langword="false"/></summary>
+        internal bool DestinationCreated { get; set; }
     }
 
     /// <summary>
@@ -154,6 +157,8 @@ namespace RoboSharp
         /// <returns><see langword="true"/> if the destination is accessible, otherwise <see langword="false"/></returns>
         public static AuthenticationResult CheckDestinationDirectory(IRoboCommand command)
         {
+            bool destinationCreated = false;
+
             //Check that the Destination Drive is accessible instead [fixes #106]
             try
             {
@@ -171,6 +176,7 @@ namespace RoboSharp
                 try { PreventCopy |= command.JobOptions?.PreventCopyOperation ?? false; } catch (NotImplementedException) { }
                 if (!PreventCopy)
                 {
+                    destinationCreated = !Directory.Exists(command.CopyOptions.Destination);
                     dInfo = Directory.CreateDirectory(command.CopyOptions.Destination);
                     if (!dInfo.Exists)
                     {
@@ -190,7 +196,7 @@ namespace RoboSharp
                 Debugger.Instance.DebugMessage(ex.Message);
                 return new AuthenticationResult(false, new CommandErrorEventArgs(CatchMessage, ex));
             }
-            return new AuthenticationResult(true, null);
+            return new AuthenticationResult(true, null) { DestinationCreated = destinationCreated };
         }
 
         /// <summary>
