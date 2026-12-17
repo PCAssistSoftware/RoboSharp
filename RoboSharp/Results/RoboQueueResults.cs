@@ -31,6 +31,32 @@ namespace RoboSharp.Results
         /// </summary>
         internal void Add(RoboCopyResults result) => collection.Add(result);
 
+        private readonly List<JobWithoutResult> jobsWithoutResults = new List<JobWithoutResult>();
+
+        /// <summary>
+        /// Record a job that ended without producing a result. Jobs may end at the same time on different threads.
+        /// </summary>
+        internal void Add(JobWithoutResult job)
+        {
+            lock (jobsWithoutResults) jobsWithoutResults.Add(job);
+        }
+
+        /// <summary>
+        /// The jobs that reported an error and did not produce any results, for example because the source directory does not exist.
+        /// </summary>
+        /// <remarks>
+        /// These jobs are not part of this collection, its statistics, or its <see cref="Status"/>, so <see cref="IRoboCopyCombinedExitStatus.AllSuccessful"/> can be true while this list is not empty. <br/>
+        /// Jobs that were not reached because the queue was stopped are not included. <br/>
+        /// Returns a copy of the list, which is complete once <see cref="QueueComplete"/> is true.
+        /// </remarks>
+        public IReadOnlyList<JobWithoutResult> JobsWithoutResults
+        {
+            get
+            {
+                lock (jobsWithoutResults) return jobsWithoutResults.ToArray();
+            }
+        }
+
         #region < IRoboQueueResults >
 
         /// <summary> Time the RoboQueue task was started </summary>
