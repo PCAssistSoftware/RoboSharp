@@ -222,6 +222,76 @@ namespace RoboSharp.Extensions.Windows.UnitTests
             }
         }
 
+        /// <summary>
+        /// Windows refuses an unknown option, so this shows whether the options are passed on
+        /// </summary>
+        [TestMethod]
+        public async Task CopyFileEx_CopyFileAsync_Progress_UsesOptions()
+        {
+            if (!VersionManager.IsPlatformWindows) return;
+            const CopyFileExOptions unknownOption = (CopyFileExOptions)0x40000000;
+            var token = TestContext.CancellationToken;
+            CreateDummyFile(Source, 1024 * 1024);
+            await RunAll();
+
+            // An empty file is copied without reporting any progress
+            File.WriteAllText(Source, string.Empty);
+            await RunAll();
+
+            async Task RunAll()
+            {
+                var expected = await Assert.ThrowsAsync<IOException>(() => CopyFileEx.CopyFileAsync(Source, Destination, unknownOption, token: token), "\n >> Windows accepted the option, so this test needs a different one");
+                await Run(1, () => CopyFileEx.CopyFileAsync(Source, Destination, ProgressFull, unknownOption, token: token));
+                await Run(2, () => CopyFileEx.CopyFileAsync(Source, Destination, ProgressPercent, unknownOption, token: token));
+                await Run(3, () => CopyFileEx.CopyFileAsync(Source, Destination, ProgressSize, unknownOption, token: token));
+
+                async Task Run(int testNumber, Func<Task<bool>> copyTask)
+                {
+                    var actual = await Assert.ThrowsAsync<IOException>(copyTask, $"\n >> The options were ignored - Test {testNumber}");
+                    Assert.AreEqual(expected.Message, actual.Message, $"\n >> Test {testNumber}");
+                }
+            }
+        }
+
+        [TestMethod]
+        [DataRow(CopyFileExOptions.NONE)]
+        [DataRow(CopyFileExOptions.FAIL_IF_EXISTS)]
+        [DataRow(CopyFileExOptions.RESTARTABLE)]
+        [DataRow(CopyFileExOptions.NO_BUFFERING)]
+        public async Task CopyFileEx_CopyFileAsync_Progress_Reports(CopyFileExOptions options)
+        {
+            if (!VersionManager.IsPlatformWindows) return;
+            const int size = 1024 * 1024 * 4;
+            var token = TestContext.CancellationToken;
+            CreateDummyFile(Source, size);
+            var full = new ReportList<ProgressUpdate>();
+            var percent = new ReportList<double>();
+            var bytes = new ReportList<long>();
+
+            Assert.IsTrue(await CopyFileEx.CopyFileAsync(Source, Destination, full, options, 5, token));
+            File.Delete(Destination);
+            Assert.IsTrue(await CopyFileEx.CopyFileAsync(Source, Destination, percent, options, 5, token));
+            File.Delete(Destination);
+            Assert.IsTrue(await CopyFileEx.CopyFileAsync(Source, Destination, bytes, options, 5, token));
+            Assert.AreEqual(size, new FileInfo(Destination).Length);
+
+            foreach (var update in full)
+            {
+                Assert.AreEqual(size, update.TotalBytes);
+                Assert.AreEqual(100d * update.BytesCopied / size, update.Progress);
+            }
+            foreach (double value in percent) Assert.IsTrue(value >= 0 && value <= 100, $"Reported {value} percent");
+            Assert.AreEqual(100, full[full.Count - 1].Progress);
+            Assert.AreEqual(100, percent[percent.Count - 1]);
+            Assert.AreEqual(size, bytes[bytes.Count - 1]);
+        }
+
+        /// <summary> Records the reports in order. <see cref="Progress{T}"/> may deliver them late and in a different order. </summary>
+        private class ReportList<T> : List<T>, IProgress<T>
+        {
+            public void Report(T value) => Add(value);
+        }
+
         [TestMethod]
         public async Task CopyFileEx_CopyFileAsync_Callback_Cancel()
         {
