@@ -59,9 +59,9 @@ namespace RoboSharp
             MinLastAccessDate = options.MinLastAccessDate;
             ExcludeJunctionPoints = options.ExcludeJunctionPoints;
             UseFatFileTimes = options.UseFatFileTimes;
-            CompensateForDstDifference = options.CompensateForDstDifference; ;
+            CompensateForDstDifference = options.CompensateForDstDifference;
             ExcludeJunctionPointsForFiles = options.ExcludeJunctionPointsForFiles;
-
+            ExcludeJunctionPointsForDirectories = options.ExcludeJunctionPointsForDirectories;
         }
 
         /// <summary>
