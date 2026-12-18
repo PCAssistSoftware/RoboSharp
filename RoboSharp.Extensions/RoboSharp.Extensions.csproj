@@ -59,6 +59,11 @@
         <None Include="..\license" Pack="true" PackagePath="\" />
     </ItemGroup>
 
+    <!-- Directory permissions : included in .Net Framework and .Net, but not in .NetStandard -->
+    <ItemGroup Condition=" '$(TargetFramework)' == 'netstandard2.0' Or '$(TargetFramework)' == 'netstandard2.1' ">
+        <PackageReference Include="System.IO.FileSystem.AccessControl" Version="5.0.0" />
+    </ItemGroup>
+
     <!-- Conditional Target Requirements -->
     <Choose>
         <!-- NetFramework | NetStandard 2.0 -->
