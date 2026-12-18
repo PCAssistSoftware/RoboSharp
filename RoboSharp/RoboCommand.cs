@@ -504,16 +504,17 @@ namespace RoboSharp
                 ProgressEstimator = new Results.ProgressEstimator(this);
                 _resultsBuilder = new Results.ResultsBuilder(this, ProgressEstimator);
                 OnProgressEstimatorCreated?.Invoke(this, new ProgressEstimatorCreatedEventArgs(ProgressEstimator));
-                return GetRoboCopyTask(_resultsBuilder, domain, username, password);
+                return GetRoboCopyTask(_resultsBuilder, domain, username, password, authResult.DestinationCreated);
             }
         }
 
         /// <summary>
-        /// Start the RoboCopy process and the watcher task
+        /// Start the RoboCopy process and the watcher task. <br/>
+        /// 'destinationCreated' is TRUE if RoboSharp created the destination directory while preparing to run this command.
         /// </summary>
         /// <returns>The continuation task that cleans up after the task that watches RoboCopy has finished executing.</returns>
         /// <exception cref="InvalidOperationException"/>
-        private Task GetRoboCopyTask(Results.ResultsBuilder resultsBuilder, string domain = "", string username = "", string password = "")
+        private Task GetRoboCopyTask(Results.ResultsBuilder resultsBuilder, string domain = "", string username = "", string password = "", bool destinationCreated = false)
         {
             if (disposedValue) throw GetDisposedException();
             if (_process != null) throw new InvalidOperationException("Cannot start a new RoboCopy Process while this RoboCommand is already running.");
@@ -572,13 +573,20 @@ namespace RoboSharp
               process.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
               process.StartInfo.CreateNoWindow = true;
               process.StartInfo.FileName = Configuration.RoboCopyExe;
+              string parameters = GenerateParameters();
+              if (destinationCreated && CopyOptions.IsFixFileSecurityRequired())
+              {
+                  // RoboCopy does not apply permissions to a directory that already exists, so the destination that was just created would not receive them [fixes #218]
+                  // It was new, so this switch has no other effect. Deleting the directory instead would break jobs that write their log file into it.
+                  parameters += CopyOptions.FIX_FILE_SECURITY_ON_ALL_FILES;
+              }
               if (resultsBuilder != null)
               {
                   resultsBuilder.Source = CopyOptions.Source;
                   resultsBuilder.Destination = CopyOptions.Destination;
-                  resultsBuilder.CommandOptions = GenerateParameters();
+                  resultsBuilder.CommandOptions = parameters;
               }
-              process.StartInfo.Arguments = resultsBuilder?.CommandOptions ?? GenerateParameters();
+              process.StartInfo.Arguments = parameters;
               process.EnableRaisingEvents = true;
               process.OutputDataReceived += Process_OutputDataReceived;
               process.ErrorDataReceived += Process_ErrorDataReceived;

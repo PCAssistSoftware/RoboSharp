@@ -552,6 +552,19 @@ namespace RoboSharp
         #region < Parse (INTERNAL) >
 
         /// <summary>
+        /// Check if <see cref="FixFileSecurityOnAllFiles"/> must be added for robocopy to apply permissions to a destination directory that already exists.
+        /// </summary>
+        /// <returns>
+        /// <see langword="true"/> if security information is being copied and the option is not already enabled. <br/>
+        /// <see langword="false"/> when <see cref="RemoveFileInformation"/> is enabled, because robocopy does not accept that combination.
+        /// </returns>
+        internal bool IsFixFileSecurityRequired()
+        {
+            if (FixFileSecurityOnAllFiles || RemoveFileInformation) return false;
+            return CopyAll || CopyFilesWithSecurity || (CopyFlags?.IndexOfAny(new char[] { 'S', 's', 'O', 'o', 'U', 'u' }) ?? -1) >= 0;
+        }
+
+        /// <summary>
         /// Parse the class properties and generate the command arguments
         /// </summary>
         /// <param name="optionsOnly">When <see langword="true"/> only returns the options tags, similar to how robocopy would display them. (omits the source/destination)</param>
