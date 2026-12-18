@@ -11,7 +11,7 @@
         </TargetFrameworks>
         <NetFrameworkRegex><![CDATA[^net4[5-8][0-2]?$]]></NetFrameworkRegex>
         <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-        <Version>1.6.5.0</Version>
+        <Version>1.6.6.0</Version>
         <Copyright>Copyright 2026</Copyright>
         <Authors>Terry | PC Assist Software</Authors>
         <owners>Terry | PC Assist Software</owners>
@@ -23,6 +23,8 @@
         <Description>RoboSharp is a .NET wrapper for the awesome Robocopy windows application.</Description>
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <PackageReleaseNotes>
+            - Fixed the statistics being wrong when a file still failed after its retries and nothing else was copied.
+            - Fixed RoboQueue raising TaskScheduler.UnobservedTaskException when robocopy could not be started, although the error had already been reported.
             - Fixed disposing a running RoboCommand: the task returned by Start never finished. It now finishes, IsCancelled is true, and OnCommandCompleted is not raised.
             - Fixed Stop and Dispose right after Start: an exception was thrown and the copy carried on.
             - Fixed a RoboCommand staying "running" forever if robocopy could not be started. The real error is now reported, TaskFaulted is raised, and the app no longer crashes later.

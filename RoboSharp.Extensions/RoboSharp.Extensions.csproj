@@ -11,7 +11,7 @@
       <NetFrameworkRegex><![CDATA[^net((4[5-8][0-2]?)|(.*2.0))$]]></NetFrameworkRegex>
       <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
       
-      <Version>1.6.5.0</Version>
+      <Version>1.6.6.0</Version>
       <Copyright>Copyright 2025</Copyright>
       <Authors>Robert Brenckman</Authors>
       <owners>Terry | PC Assist Software | Robert Brenckman</owners>
@@ -41,7 +41,7 @@
       <PackageReleaseNotes>
           - Fixed the CopyFileEx.CopyFileAsync methods that report progress ignoring the CopyFileExOptions passed to them.
           - Fixed the first progress report of those methods showing 100% of 0 bytes, or NaN.
-          - Includes the RoboSharp 1.6.5 fixes.
+          - Includes the RoboSharp 1.6.5 and 1.6.6 fixes.
       </PackageReleaseNotes>
   </PropertyGroup>
 
