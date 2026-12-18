@@ -75,7 +75,54 @@ namespace RoboSharp.UnitTests
             Assert.AreEqual(LockedFileSize, results.BytesStatistic.Failed, log);
 
             if (!includeGoodFile) Assert.AreEqual(0, results.SpeedStatistic.MegaBytesPerMin, log);
-            Assert.HasCount(retryCount + 1, results.RoboCopyErrors);
+            Assert.IsNotEmpty(results.RoboCopyErrors, log); // Some versions of RoboCopy don't retry a locked file, so the number of errors varies
+        }
+
+        /// <summary>
+        /// Uses saved RoboCopy output, because not every version of RoboCopy retries a locked file
+        /// </summary>
+        [TestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public void RetryLimitExceeded_IsNotReadAsStatistics(bool enableFileLogging)
+        {
+            const string separator = "------------------------------------------------------------------------------";
+            string[] output =
+            {
+                "\t    New File  \t\t     528\tLocked.bin",
+                "2026/12/18 11:44:05 ERROR 32 (0x00000020) Copying File C:\\Source\\Locked.bin",
+                "The process cannot access the file because it is being used by another process.",
+                "",
+                "ERROR: RETRY LIMIT EXCEEDED.",
+                "",
+                "",
+                separator,
+                "",
+                "               Total    Copied   Skipped  Mismatch    FAILED    Extras",
+                "    Dirs :         1         0         1         0         0         0",
+                "   Files :         1         0         0         0         1         0",
+                "   Bytes :       528         0         0         0       528         0",
+                "   Times :   0:00:02   0:00:00                       0:00:02   0:00:00",
+                "   Ended : 18 December 2026 11:44:07",
+                "",
+            };
+
+            var cmd = CreateJob("Destination");
+            cmd.LoggingOptions.NoJobHeader = true;
+            cmd.Configuration.EnableFileLogging = enableFileLogging;
+            var builder = new ResultsBuilder(cmd, new ProgressEstimator(cmd));
+            foreach (string line in output) builder.AddOutput(line);
+            var results = builder.BuildResults(8);
+
+            Assert.AreEqual(1, results.DirectoriesStatistic.Total);
+            Assert.AreEqual(1, results.DirectoriesStatistic.Skipped);
+            Assert.AreEqual(1, results.FilesStatistic.Total);
+            Assert.AreEqual(0, results.FilesStatistic.Skipped);
+            Assert.AreEqual(1, results.FilesStatistic.Failed);
+            Assert.AreEqual(528, results.BytesStatistic.Total);
+            Assert.AreEqual(528, results.BytesStatistic.Failed);
+            Assert.AreEqual(0, results.SpeedStatistic.MegaBytesPerMin);
+            CollectionAssert.Contains(results.LogLines, "ERROR: RETRY LIMIT EXCEEDED."); // still in the log
         }
 
         /// <summary>
