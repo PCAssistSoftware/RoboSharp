@@ -691,7 +691,10 @@ namespace RoboSharp
                {
                    var tcs = new TaskCompletionSource<object>();
                    _ = cancellationToken.Register(() => tcs.TrySetResult(null));
-                   _ = await Task.WhenAny(Task.WhenAll(TaskList.ToArray()), tcs.Task);
+                   Task allJobs = Task.WhenAll(TaskList.ToArray());
+                   // Faults are reported by TaskFaulted and JobsWithoutResults. Mark them as observed so they don't also raise TaskScheduler.UnobservedTaskException
+                   _ = allJobs.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                   _ = await Task.WhenAny(allJobs, tcs.Task);
                }
 
            }, cancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Current).Unwrap();
