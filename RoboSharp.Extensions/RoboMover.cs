@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 using System.IO;
+using System.Security.AccessControl;
 using System.Linq;
 using RoboSharp;
 using RoboSharp.Interfaces;
@@ -67,6 +68,7 @@ namespace RoboSharp.Extensions
         private PairEvaluator PairEvaluator;
         private ResultsBuilder resultsBuilder;
         private bool evaluateExtraFiles;
+        private AccessControlSections directorySecurity;
 
         /// <summary>
         /// Object that provides RoboMover specific options
@@ -184,6 +186,9 @@ namespace RoboSharp.Extensions
 
         private async Task<RoboCopyResults> RunAsRoboMover(string domain, string username, string password)
         {
+            // Must be checked first, because authentication creates the destination
+            bool isNewDestination = !LoggingOptions.ListOnly && !Directory.Exists(CopyOptions.Destination);
+
             var authResult = Authentication.AuthenticateSourceAndDestination(this, domain, username, password);
             if (!authResult.Success)
             {
@@ -208,6 +213,9 @@ namespace RoboSharp.Extensions
                 ok = false;
             }
             if (!ok) return null;
+
+            directorySecurity = GetDirectorySecurityToCopy();
+            if (isNewDestination) CopyDirectorySecurity(source, dest);
 
             // Move the files
             PairEvaluator = new PairEvaluator(this);
@@ -238,6 +246,20 @@ namespace RoboSharp.Extensions
             else
                 resultsBuilder.AddFirstDir(directoryPair);
             RaiseOnFileProcessed(directoryPair.ProcessedFileInfo);
+
+            // Directories without any files must also be created, otherwise they are lost when the source directory is deleted [ /E ]
+            if (!LoggingOptions.ListOnly && CopyOptions.CopySubdirectoriesIncludingEmpty)
+            {
+                try
+                {
+                    CreateDestinationDirectory(directoryPair.Source, directoryPair.Destination);
+                }
+                catch (Exception e)
+                {
+                    RaiseOnCommandError("Unable to create directory : " + directoryPair.Destination.FullName, e);
+                    return;
+                }
+            }
 
             // Extra Directories
             if (PairEvaluator.CanProcessExtraDirs(currentDepth))
@@ -290,9 +312,13 @@ namespace RoboSharp.Extensions
                         {
                             try
                             {
-                                dir.Source.MoveTo(dir.Destination.FullName);
-                                dir.Refresh();
-                                if (!dir.Source.Exists)
+                                if (!LoggingOptions.ListOnly)
+                                {
+                                    // DirectoryInfo.MoveTo is not used because it changes the DirectoryInfo to the new location, which then looks like the move has failed
+                                    Directory.Move(dir.Source.FullName, dir.Destination.FullName);
+                                    dir.Refresh();
+                                }
+                                if (LoggingOptions.ListOnly || !dir.Source.Exists)
                                 {
                                     isMoved = true;
                                     resultsBuilder.AddDir(dir.ProcessedFileInfo);
@@ -370,7 +396,7 @@ namespace RoboSharp.Extensions
             // Delete the current directory
             try
             {
-                if (shouldPurge && pair.Destination.Exists && !pair.Destination.IsRootDir() && pair.Destination.EnumerateFileSystemInfos().None())
+                if (!LoggingOptions.ListOnly && shouldPurge && pair.Destination.Exists && !pair.Destination.IsRootDir() && pair.Destination.EnumerateFileSystemInfos().None())
                     pair.Destination.Delete();
             }
             catch (Exception e)
@@ -413,7 +439,7 @@ namespace RoboSharp.Extensions
                 {
                     if (!LoggingOptions.ListOnly)
                     {
-                        Directory.CreateDirectory(Path.GetDirectoryName(file.Destination.FullName));
+                        CreateDestinationDirectory(file.Source.Directory, file.Destination.Directory);
                         resultsBuilder.SetCopyOpStarted(file.ProcessedFileInfo);
                         if (file.Destination.Exists) file.Destination.Delete();
                         File.Move(file.Source.FullName, file.Destination.FullName);
@@ -430,6 +456,58 @@ namespace RoboSharp.Extensions
                 RaiseOnCommandError("Unable to Move File : " + file.ProcessedFileInfo.Name, e);
             }
         }
+
+#pragma warning disable CA1416 // Validate platform compatibility - no sections are selected unless running on Windows
+        /// <summary> Create the destination directory, including any missing parents, and apply the permissions of the matching source directories if requested. </summary>
+        private void CreateDestinationDirectory(DirectoryInfo source, DirectoryInfo destination)
+        {
+            if (Directory.Exists(destination.FullName)) return;
+            if (directorySecurity != AccessControlSections.None && source.Parent != null && destination.Parent != null)
+                CreateDestinationDirectory(source.Parent, destination.Parent);
+
+            Directory.CreateDirectory(destination.FullName);
+            CopyDirectorySecurity(source, destination);
+        }
+
+        /// <summary> Determine which parts of the security information robocopy would apply to the directories it creates </summary>
+        private AccessControlSections GetDirectorySecurityToCopy()
+        {
+            if (!VersionManager.IsPlatformWindows || CopyOptions.RemoveFileInformation) return AccessControlSections.None;
+            if (CopyOptions.CopyAll) return AccessControlSections.Access | AccessControlSections.Owner | AccessControlSections.Audit;
+
+            bool hasFlag(char flag) => CopyOptions.CopyFlags?.IndexOf(flag.ToString(), StringComparison.OrdinalIgnoreCase) >= 0;
+            var sections = AccessControlSections.None;
+            if (CopyOptions.CopyFilesWithSecurity || hasFlag('S')) sections |= AccessControlSections.Access;
+            if (hasFlag('O')) sections |= AccessControlSections.Owner;
+            if (hasFlag('U')) sections |= AccessControlSections.Audit;
+            return sections;
+        }
+
+        /// <summary> Copy the requested security information to a directory that was just created. Moved files do not need this, because they keep their own. </summary>
+        private void CopyDirectorySecurity(DirectoryInfo source, DirectoryInfo destination)
+        {
+            // Each section is applied on its own, so that permissions are still applied if the user is not allowed to set the owner or auditing
+            foreach (var section in new[] { AccessControlSections.Access, AccessControlSections.Owner, AccessControlSections.Audit })
+            {
+                if ((directorySecurity & section) == 0) continue;
+                try
+                {
+                    string sddl = source.GetAccessControl(section).GetSecurityDescriptorSddlForm(section);
+                    if (sddl == destination.GetAccessControl(section).GetSecurityDescriptorSddlForm(section)) continue;
+                    var security = new DirectorySecurity();
+                    security.SetSecurityDescriptorSddlForm(sddl, section);
+                    destination.SetAccessControl(security);
+                }
+                catch (Exception e)
+                {
+                    // Without the required privilege this would fail for every directory, so it is only reported once
+                    if (e is PrivilegeNotHeldException) directorySecurity &= ~section;
+                    RaiseOnCommandError($"Unable to copy security information ({section}) to directory : {destination.FullName}", e);
+                }
+            }
+        }
+
+#pragma warning restore CA1416
 
         /// <inheritdoc/>
         public override void Stop()

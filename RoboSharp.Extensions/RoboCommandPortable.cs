@@ -129,6 +129,7 @@ namespace RoboSharp.Extensions
 
         public void Stop()
         {
+            if (!IsRunning) return;
             _CancellationTokenSource?.Cancel();
             IsCancelled = _CancellationTokenSource?.IsCancellationRequested ?? false;
         }
@@ -140,18 +141,18 @@ namespace RoboSharp.Extensions
 
         public Task Start_ListOnly(string domain = "", string username = "", string password = "")
         {
-            return Run(domain, username, password, PreRunListOnlyAction, PostRunListOnlyAction);
+            return Run(domain, username, password, listOnly: true);
         }
 
         public async Task<RoboCopyResults?> StartAsync(string domain = "", string username = "", string password = "")
         {
-            await Run(domain, username, password);
+            await Run(domain, username, password).ConfigureAwait(false);
             return GetResults();
         }
 
         public async Task<RoboCopyResults?> StartAsync_ListOnly(string domain = "", string username = "", string password = "")
         {
-            await Run(domain, username, password, PreRunListOnlyAction, PostRunListOnlyAction);
+            await Run(domain, username, password, listOnly: true).ConfigureAwait(false);
             return GetResults();
         }
 
@@ -206,15 +207,6 @@ namespace RoboSharp.Extensions
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 
 
-        void PreRunListOnlyAction()
-        {
-            LoggingOptions.ListOnly = true;
-        }
-        void PostRunListOnlyAction()
-        {
-            LoggingOptions.ListOnly = false;
-        }
-
         private Regex[] GetFileExclusionRegex() => excludedFiledRegex??= SelectionOptions.GetExcludedFileRegex();
         private Regex[]? excludedFiledRegex;
 
@@ -226,39 +218,59 @@ namespace RoboSharp.Extensions
 
         private void RaiseProgressUpdated(object? sender, CopyProgressEventArgs e) => OnCopyProgressChanged?.Invoke(this, e);
 
-        private async Task Run(string domain, string username, string password, Action? preRunAction = null, Action? postRunAction = null)
+        private async Task Run(string domain, string username, string password, bool listOnly = false)
         {
-            await _startLock.WaitAsync(CancellationToken.None);
-            if (IsRunning)
-            {
-                _startLock.Release();
-                throw new InvalidOperationException($"{nameof(RoboCommandPortable)} is already running.");
-            }
-            IsRunning = true;
-            IsPaused = false;
-            IsCancelled = false;
-
-            // Sanity Checks
-            var authResult = authenticator.Authenticate(this, domain, username, password);
-            if (!authResult.Success)
-            {
-                OnCommandError?.Invoke(this, authResult.CommandErrorArgs);
-                isRunning = false;
-                return;
-            }
-
-            _CancellationTokenSource = new CancellationTokenSource();
-            var token = _CancellationTokenSource.Token;
-
+            // Only held while checking if the command can start. Holding it for the whole run would make the next run wait forever.
+            await _startLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
             {
-                // Pre-Run Action
-                preRunAction?.Invoke();
-                await RunAsync(token);
+                if (IsRunning) throw new InvalidOperationException($"{nameof(RoboCommandPortable)} is already running.");
+                _CancellationTokenSource = new CancellationTokenSource();
+                IsRunning = true;
             }
             finally
             {
-                postRunAction?.Invoke();
+                _startLock.Release();
+            }
+
+            bool originalListOnly = LoggingOptions.ListOnly;
+            try
+            {
+                var token = _CancellationTokenSource.Token;
+                IsPaused = false;
+                IsCancelled = false;
+                _lastResults = null;
+
+                // The options may have changed since the last run
+                excludedFiledRegex = null;
+                fileFilterRegex = null;
+                directoryRegexes = null;
+
+                if (listOnly) LoggingOptions.ListOnly = true;
+
+                // Sanity Checks
+                var authResult = authenticator.Authenticate(this, domain, username, password);
+                if (!authResult.Success)
+                {
+                    OnCommandError?.Invoke(this, authResult.CommandErrorArgs);
+                    return;
+                }
+
+                // Fire OnProgressEstimatorCreated so subscribers (e.g. a progress bar) can
+                // attach to the estimator's IStatistic change events before work begins.
+                var resultsBuilder = new ResultsBuilder(this);  // tracks counts/bytes per category
+                this.IProgressEstimator = resultsBuilder.ProgressEstimator;
+                OnProgressEstimatorCreated?.Invoke(this, new ProgressEstimatorCreatedEventArgs(resultsBuilder.ProgressEstimator));
+
+                // Task.Run ensures that nothing captures the caller's SynchronizationContext, including the IFileCopier objects.
+                // Otherwise the run never finishes if the caller blocks a user interface thread, such as by using Wait() in a WPF application.
+                await Task.Run(() => RunAsync(resultsBuilder, token), CancellationToken.None).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (listOnly) LoggingOptions.ListOnly = originalListOnly;
+                IsPaused = false;
+                IsRunning = false;
             }
         }
 
@@ -273,16 +285,9 @@ namespace RoboSharp.Extensions
         ///   Pass 2 – directory process: evaluate, copy/skip/purge, fire IRoboCommand events,
         ///             record every outcome in ResultsBuilder.
         /// </summary>
-        private async Task RunAsync(CancellationToken cancellationToken)
+        private async Task RunAsync(ResultsBuilder resultsBuilder, CancellationToken cancellationToken)
         {
             // ── Infrastructure setup ──────────────────────────────────────────────────
-
-            var resultsBuilder = new ResultsBuilder(this);  // tracks counts/bytes per category
-
-            // Fire OnProgressEstimatorCreated so subscribers (e.g. a progress bar) can
-            // attach to the estimator's IStatistic change events before work begins.
-            this.IProgressEstimator = resultsBuilder.ProgressEstimator;
-            OnProgressEstimatorCreated?.Invoke(this, new ProgressEstimatorCreatedEventArgs(resultsBuilder.ProgressEstimator));
 
             bool isRecursive = this.CopyOptions.IsRecursive();
             bool includeEmptyDirs = this.CopyOptions.IsIncludingEmptyDirectories();
@@ -433,6 +438,8 @@ namespace RoboSharp.Extensions
             }
             catch
             {
+                // Let copies that are in progress stop before reporting that this command is no longer running
+                try { await Task.WhenAll(runningTasks.Values); } catch { }
                 _lastResults = resultsBuilder.GetResults();
                 throw;
             }
@@ -463,7 +470,7 @@ namespace RoboSharp.Extensions
                     ) 
                     continue;
 
-                if (LoggingOptions.ReportExtraFiles || recursivePurge || MatchesFileFilters(fileFilters, child.FullName))
+                if (LoggingOptions.ReportExtraFiles || recursivePurge || MatchesFileFilters(fileFilters, child.Name))
                     fileSet.Add(child.Name);
             }
             
@@ -479,7 +486,7 @@ namespace RoboSharp.Extensions
             fileSet.Clear();
             foreach (var child in root.EnumerateFiles("*", SearchOption.TopDirectoryOnly))
             {
-                if (MatchesFileFilters(fileFilters, child.FullName))
+                if (MatchesFileFilters(fileFilters, child.Name))
                     fileSet.Add(child.Name);
             }
         }
@@ -493,54 +500,61 @@ namespace RoboSharp.Extensions
             ConcurrentDictionary<IFileCopier, Task> runningTasks,
             CancellationToken cancellationToken)
         {
-            if (CopyOptions.RemoveFileInformation) // [ /NOCOPY ]
-                return;
-
-            bool success = false;
-            int tries = 0;
-            int maxTries = RetryOptions.RetryCount <= 1 ? 1 : RetryOptions.RetryCount;
-            TimeSpan retryWaitTime = maxTries > 1 ? RetryOptions.GetRetryWaitTime() : TimeSpan.Zero;
-
-            while (success == false && tries < maxTries)
+            try
             {
-                var attr = copier.Source.Attributes;
-                var dt = copier.Source.LastWriteTimeUtc;
-                
-                tries++;
-                try
-                {
-                    Directory.CreateDirectory(dirPair.Destination.FullName);
-                    copier.ProgressUpdated += RaiseProgressUpdated;
-                    if (CopyOptions.MoveFiles || CopyOptions.MoveFilesAndDirectories)
-                            success = await copier.MoveAsync(true, cancellationToken).ConfigureAwait(false);
-                        else
-                            success = await copier.CopyAsync(true, cancellationToken).ConfigureAwait(false);
-                        
-                    if (success)
-                        ApplyAttributes(copier.Destination.FullName, attr, dt);
+                if (CopyOptions.RemoveFileInformation) // [ /NOCOPY ]
+                    return;
 
-                    success = true;
-                    resultsBuilder.AddFileCopied(copier.ProcessedFileInfo);
-                }
-                catch (OperationCanceledException)
+                bool success = false;
+                int tries = 0;
+                int maxTries = RetryOptions.RetryCount <= 1 ? 1 : RetryOptions.RetryCount;
+                TimeSpan retryWaitTime = maxTries > 1 ? RetryOptions.GetRetryWaitTime() : TimeSpan.Zero;
+
+                while (success == false && tries < maxTries)
                 {
-                    throw; // let cancellation propagate cleanly
-                }
-                catch (Exception ex) when (success == false) // don't catch errors from the progress reporter or results builder.
-                {
-                    if (tries >= maxTries)
+                    var attr = copier.Source.Attributes;
+                    var dt = copier.Source.LastWriteTimeUtc;
+                
+                    tries++;
+                    try
                     {
-                        resultsBuilder.AddFileFailed(copier.ProcessedFileInfo, ex);
+                        Directory.CreateDirectory(dirPair.Destination.FullName);
+                        copier.ProgressUpdated += RaiseProgressUpdated;
+                        if (CopyOptions.MoveFiles || CopyOptions.MoveFilesAndDirectories)
+                                success = await copier.MoveAsync(true, cancellationToken).ConfigureAwait(false);
+                            else
+                                success = await copier.CopyAsync(true, cancellationToken).ConfigureAwait(false);
+                        
+                        if (success)
+                            ApplyAttributes(copier.Destination.FullName, attr, dt);
+
+                        success = true;
+                        resultsBuilder.AddFileCopied(copier.ProcessedFileInfo);
                     }
-                    OnError?.Invoke(this, new ErrorEventArgs(ex, copier.Destination.FullName, DateTime.Now));
-                    await Task.Delay(retryWaitTime, cancellationToken).ConfigureAwait(false);
+                    catch (OperationCanceledException)
+                    {
+                        throw; // let cancellation propagate cleanly
+                    }
+                    catch (Exception ex) when (success == false) // don't catch errors from the progress reporter or results builder.
+                    {
+                        if (tries >= maxTries)
+                        {
+                            resultsBuilder.AddFileFailed(copier.ProcessedFileInfo, ex);
+                        }
+                        OnError?.Invoke(this, new ErrorEventArgs(ex, copier.Destination.FullName, DateTime.Now));
+                        await Task.Delay(retryWaitTime, cancellationToken).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        copier.ProgressUpdated -= RaiseProgressUpdated;
+                    }
                 }
-                finally
-                {
-                    copier.ProgressUpdated -= RaiseProgressUpdated;
-                    runningTasks.TryRemove(copier, out _);
-                    multiThreadedController.Release();
-                }
+            }
+            finally
+            {
+                // Once per file, not once per attempt : the slot is kept until the file has been copied or has run out of retries
+                runningTasks.TryRemove(copier, out _);
+                multiThreadedController.Release();
             }
         }
 
