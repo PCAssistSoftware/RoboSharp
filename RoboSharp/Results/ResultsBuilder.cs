@@ -162,10 +162,19 @@ namespace RoboSharp.Results
             while (_lastLines.TryDequeue(out string line))
             {
                 if (!_enableFileLogging) _outputLines.Add(line); // Add the summary lines to the output lines if they were not already recorded
-                if (line.Contains(':') && !line.Contains('\\'))
+                if (IsSeparator(line))
+                    res.Clear(); // The summary starts after the last separator. Anything before it, such as 'ERROR: RETRY LIMIT EXCEEDED.', is not part of the summary
+                else if (line.Contains(':') && !line.Contains('\\'))
                     res.Add(line);
             }
             return res;
+        }
+
+        /// <returns>TRUE if the line consists only of dashes, as used by RoboCopy to separate the header, file list, and summary</returns>
+        private static bool IsSeparator(string line)
+        {
+            string trimmed = line.Trim();
+            return trimmed.Length >= 32 && trimmed.All(c => c == '-');
         }
     }
 }
